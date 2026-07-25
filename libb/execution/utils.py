@@ -82,11 +82,15 @@ def catch_missing_order_data(order: Order, required_cols: list, trade_log_path: 
 
     return True
 
-nyse = mcal.get_calendar("NYSE")
+_calendar_cache: dict = {}
 
-def is_nyse_open(date: dt.date) -> bool:
+def is_market_open(date: dt.date) -> bool:
     """
-    Check if the NYSE is open on a given date.
+    Check if the configured market is open on a given date.
+
+    The market is set by the "market_calendar" config key: any
+    pandas_market_calendars name, or "24/7" for markets that never
+    close (crypto). Defaults to NYSE.
 
     Parameters
     ----------
@@ -96,7 +100,35 @@ def is_nyse_open(date: dt.date) -> bool:
     Returns
     -------
     bool
-        True if NYSE is open, False otherwise.
+        True if the market is open, False otherwise.
     """
-    schedule = nyse.schedule(start_date=date, end_date=date)
+    from ..other.config_setup import get_config, ALWAYS_OPEN_CALENDAR
+
+    name = get_config().get("market_calendar", "NYSE")
+    if name == ALWAYS_OPEN_CALENDAR:
+        return True
+
+    calendar = _calendar_cache.get(name)
+    if calendar is None:
+        calendar = _calendar_cache.setdefault(name, mcal.get_calendar(name))
+
+    schedule = calendar.schedule(start_date=date, end_date=date)
     return not schedule.empty
+
+def is_nyse_open(date: dt.date) -> bool:
+    """Backward-compatible alias for is_market_open()."""
+    return is_market_open(date)
+
+def coerce_shares(shares) -> int | float:
+    """
+    Convert an order's share quantity to the configured numeric type.
+
+    Integer (truncated, historical behavior) unless the
+    "fractional_shares" config key is True — needed for crypto and
+    fractional equity brokers.
+    """
+    from ..other.config_setup import get_config
+
+    if get_config().get("fractional_shares", False):
+        return float(shares)
+    return int(float(shares))

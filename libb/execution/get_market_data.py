@@ -1,5 +1,10 @@
 import yfinance as yf
 from libb.other.types_file import MarketConfig, MarketDataObject, MarketHistoryObject
+from libb.other.config_setup import get_config
+
+
+def _price_decimals() -> int:
+    return get_config().get("price_decimals", 2)
 from datetime import date
 import pandas as pd
 import io
@@ -132,10 +137,10 @@ def download_yf_data(ticker: str, start_date: date | str, end_date: date | str) 
     if isinstance(ticker_data.columns, pd.MultiIndex):
              ticker_data.columns = ticker_data.columns.get_level_values(0)
     data: MarketHistoryObject = {
-            "Low": round(ticker_data["Low"], 2),
-            "High": round(ticker_data["High"], 2),
-            "Close": round(ticker_data["Close"], 2),
-            "Open": round(ticker_data["Open"], 2),
+            "Low": round(ticker_data["Low"], _price_decimals()),
+            "High": round(ticker_data["High"], _price_decimals()),
+            "Close": round(ticker_data["Close"], _price_decimals()),
+            "Open": round(ticker_data["Open"], _price_decimals()),
             "Volume": ticker_data["Volume"],
             "Ticker": str(ticker),
             "start_date": str(start_date),
@@ -170,10 +175,10 @@ def download_finnhub_data(ticker: str, start_date: date | str, end_date: date | 
     dates = pd.to_datetime(res_data["t"], unit="s")
     
     data: MarketHistoryObject = {
-        "Low": pd.Series(res_data["l"], index=dates).round(2),
-        "High": pd.Series(res_data["h"], index=dates).round(2),
-        "Close": pd.Series(res_data["c"], index=dates).round(2),
-        "Open": pd.Series(res_data["o"], index=dates).round(2),
+        "Low": pd.Series(res_data["l"], index=dates).round(_price_decimals()),
+        "High": pd.Series(res_data["h"], index=dates).round(_price_decimals()),
+        "Close": pd.Series(res_data["c"], index=dates).round(_price_decimals()),
+        "Open": pd.Series(res_data["o"], index=dates).round(_price_decimals()),
         "Volume": pd.Series(res_data["v"], index=dates).astype(int),
         "Ticker": ticker,
         "start_date": str(start_date),
@@ -215,10 +220,10 @@ def download_alpha_vantage_data(ticker: str, start_date: date | str, end_date: d
         raise ValueError(f"Alpha Vantage range empty for {ticker}")
 
     data: MarketHistoryObject = {
-        "Low": ticker_data["3. low"].round(2),
-        "High": ticker_data["2. high"].round(2),
-        "Close": ticker_data["4. close"].round(2),
-        "Open": ticker_data["1. open"].round(2),
+        "Low": ticker_data["3. low"].round(_price_decimals()),
+        "High": ticker_data["2. high"].round(_price_decimals()),
+        "Close": ticker_data["4. close"].round(_price_decimals()),
+        "Open": ticker_data["1. open"].round(_price_decimals()),
         "Volume": ticker_data["5. volume"].astype(int),
         "Ticker": ticker,
         "start_date": str(start_date),
@@ -284,10 +289,10 @@ def download_stooq_data(
     df = df.sort_values("Date").set_index("Date")
 
     data: MarketHistoryObject = {
-        "Low": df["Low"].round(2),
-        "High": df["High"].round(2),
-        "Close": df["Close"].round(2),
-        "Open": df["Open"].round(2),
+        "Low": df["Low"].round(_price_decimals()),
+        "High": df["High"].round(_price_decimals()),
+        "Close": df["Close"].round(_price_decimals()),
+        "Open": df["Open"].round(_price_decimals()),
         "Volume": df["Volume"].fillna(0).astype(int),
         "Ticker": ticker,
         "start_date": str(start_date),

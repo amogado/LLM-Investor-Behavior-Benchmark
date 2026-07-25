@@ -1,5 +1,5 @@
 from .portfolio_editing import reduce_position
-from .utils import append_log, catch_missing_order_data, order_to_trade_schema
+from .utils import append_log, catch_missing_order_data, coerce_shares, order_to_trade_schema
 from libb.execution.get_market_data import download_data_on_given_date
 from libb.other.config_setup import get_config
 from pathlib import Path
@@ -20,7 +20,7 @@ def process_sell(order: Order, portfolio_df: pd.DataFrame, cash: float, trade_lo
     high = ticker_data["High"]
     open_price = ticker_data["Open"]
 
-    shares = int(order["shares"])
+    shares = coerce_shares(order["shares"])
     limit_price = float(cast(float, order["limit_price"]))
 
     row = portfolio_df.loc[portfolio_df["ticker"] == ticker].iloc[0]

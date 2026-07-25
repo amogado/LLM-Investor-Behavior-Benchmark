@@ -1,5 +1,5 @@
 from .portfolio_editing import add_or_update_position
-from .utils import append_log, catch_missing_order_data, order_to_trade_schema
+from .utils import append_log, catch_missing_order_data, coerce_shares, order_to_trade_schema
 from libb.execution.get_market_data import download_data_on_given_date
 from libb.other.config_setup import get_config
 import pandas as pd
@@ -14,7 +14,7 @@ def process_buy(order: Order, portfolio_df: pd.DataFrame, cash: float, trade_log
     ticker = order["ticker"].upper()
     date = order["date"]
     order_type = order["order_type"].upper()
-    shares = int(order["shares"])
+    shares = coerce_shares(order["shares"])
     intended_limit_price = order["limit_price"]
     stop_loss = 0 if order["stop_loss"] is None else order["stop_loss"]
 

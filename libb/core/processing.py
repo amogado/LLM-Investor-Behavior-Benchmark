@@ -4,7 +4,8 @@ import pandas as pd
 import math
 
 from libb.other.types_file import Order, TradeStatus, OrderPaylaod
-from libb.execution.utils import append_log, is_nyse_open, order_to_trade_schema
+from libb.other.config_setup import get_config
+from libb.execution.utils import append_log, is_market_open, order_to_trade_schema
 from libb.execution.process_order import process_order
 from libb.execution.get_market_data import download_data_on_given_date
 from libb.execution.portfolio_editing import reduce_position
@@ -62,14 +63,16 @@ class Processing:
                 self.failed_orders += 1
                 continue
             # drop orders on weekends and holidays
-            if not is_nyse_open(order_date):
-                reason = f"NYSE NOT OPEN"
+            if not is_market_open(order_date):
+                reason = f"MARKET NOT OPEN"
                 trade_dict = order_to_trade_schema(order, executed_price=None, PnL=None,
                                                status="REJECTED", reason=reason)
                 append_log(self._trade_log_path, trade_dict)
                 self.failed_orders += 1
                 continue
-            if not isinstance(order["shares"], int) and order["shares"] is not None:
+            fractional_ok = get_config().get("fractional_shares", False)
+            valid_shares_types = (int, float) if fractional_ok else int
+            if not isinstance(order["shares"], valid_shares_types) and order["shares"] is not None:
                 reason = f"SHARES NOT INT"
                 trade_dict = order_to_trade_schema(order, executed_price=None, PnL=None,
                                                status="FAILED", reason=reason)
@@ -191,7 +194,7 @@ class Processing:
         portfolio_copy = self.portfolio.copy()
         portfolio_copy["date"] = self.run_date
         assert (portfolio_copy["shares"] != 0).all() 
-        portfolio_copy["avg_cost"] = round(portfolio_copy["cost_basis"] / portfolio_copy["shares"], 2)
+        portfolio_copy["avg_cost"] = round(portfolio_copy["cost_basis"] / portfolio_copy["shares"], get_config().get("price_decimals", 2))
         portfolio_copy.drop(columns=["buy_price", "cost_basis"], inplace=True)
         append_log(self._position_history_path, portfolio_copy)
         return

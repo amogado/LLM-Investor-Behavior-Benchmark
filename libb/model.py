@@ -8,9 +8,9 @@ import json
 import pandas as pd
 
 from libb.other.types_file import ModelSnapshot, Log, DiskLayout, MarketDataObject, MarketHistoryObject, OrderPaylaod
-from libb.other.config_setup import verifiy_config, set_config
+from libb.other.config_setup import verifiy_config, set_config, get_config
 
-from libb.execution.utils import is_nyse_open
+from libb.execution.utils import is_market_open
 from libb.execution.get_market_data import download_data_on_given_date, download_data_on_given_range
 
 from libb.user_data.logs import _recent_execution_logs
@@ -257,7 +257,7 @@ class LIBBmodel:
                     f"the last recorded date ({last_run_date}). Dates must move forward."
                 )
 
-        if is_nyse_open(self.run_date):
+        if is_market_open(self.run_date):
             try:
                 self._process()
                 self._save_new_logging_file()
@@ -303,7 +303,7 @@ class LIBBmodel:
 
         portfolio_equity = self.portfolio["market_value"].sum() + self.cash
 
-        nyse_open_on_date = is_nyse_open(self.run_date)
+        nyse_open_on_date = is_market_open(self.run_date)
 
         NY_TZ = ZoneInfo("America/New_York")
         MARKET_CLOSE = time(16, 0) # 4PM
@@ -365,7 +365,8 @@ class LIBBmodel:
     def plot_equity_and_sentiment(self) -> None:
         return plot_equity_and_sentiment(self.layout.portfolio_history_path, self.layout.sentiment_path)
     
-    def plot_equity_vs_baseline(self, baseline="^SPX"):
+    def plot_equity_vs_baseline(self, baseline=None):
+        baseline = baseline or get_config().get("benchmark_ticker", "^SPX")
         return plot_equity_vs_baseline(self.layout.portfolio_history_path, baseline_ticker=baseline) 
     
     def plot_equity(self):
@@ -376,7 +377,7 @@ class LIBBmodel:
 # metrics
 # ----------------------------------
 
-    def generate_performance_metrics(self, baseline_ticker = "^SPX") -> dict:
+    def generate_performance_metrics(self, baseline_ticker=None) -> dict:
         """
     Compute performance metrics for the current run and persist the result.
 
@@ -412,6 +413,7 @@ class LIBBmodel:
             - self.performance
             - self.layout.performance_path
         """
+        baseline_ticker = baseline_ticker or get_config().get("benchmark_ticker", "^SPX")
         performance_log = total_performance_calculations(self.layout.portfolio_history_path, self.layout.trade_log_path, self.run_date, baseline_ticker)
         self.performance.append(performance_log)
         self.writer.save_performance(self.performance)
