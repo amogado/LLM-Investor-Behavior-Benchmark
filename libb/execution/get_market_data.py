@@ -83,9 +83,18 @@ def download_data_on_given_range(ticker: str, start_date: date | str, end_date: 
     Raises:
         RuntimeError: If all configured data sources fail to return valid data.
     """
-    valid_data_sources = ["yf", "stooq"]
+    valid_data_sources = ["binance", "yf", "stooq"]
     for source in valid_data_sources:
         match source:
+
+            case "binance":
+                try:
+                    data = download_binance_data(ticker, start_date, end_date)
+                    if data is not None:
+                        return cast(MarketHistoryObject, data)
+                except Exception as e:
+                    if not isinstance(e, ValueError) or "not a crypto pair" not in str(e):
+                        print(f"Failed download from binance: {e}")
 
             case "yf":
                 try:
@@ -105,6 +114,70 @@ def download_data_on_given_range(ticker: str, start_date: date | str, end_date: 
 
     raise RuntimeError(f"""All valid data sources ({valid_data_sources}) failed to return valid data. 
                        Try setting more valid API keys in your environment or checking your internet.""")
+
+
+BINANCE_HOSTS = [
+    "https://data-api.binance.vision",  # endpoint public dédié aux données de marché
+    "https://api.binance.com",
+]
+
+
+def download_binance_data(ticker: str, start_date: date | str, end_date: date | str) -> MarketHistoryObject:
+    """Daily klines from Binance for Yahoo-style crypto pairs (BTC-USD).
+
+    Authoritative for crypto: Binance daily candles are UTC-aligned and do
+    not have the gaps observed in Yahoo's crypto series (e.g. BTC-USD
+    2026-07-30, never published by Yahoo). USD pairs are served via their
+    USDT market — the USDT/USD basis is negligible for paper trading.
+    Non-crypto tickers fail fast (ValueError) so yfinance takes over.
+    """
+    import json
+    import urllib.parse
+    import urllib.request
+
+    if not str(ticker).upper().endswith("-USD"):
+        raise ValueError(f"{ticker} is not a crypto pair for Binance (expected *-USD)")
+    symbol = str(ticker).upper().replace("-USD", "USDT")
+
+    start = pd.Timestamp(start_date).tz_localize("UTC")
+    # klines end bound is inclusive of the last candle open time
+    end = pd.Timestamp(end_date).tz_localize("UTC") + pd.Timedelta(days=1) - pd.Timedelta(milliseconds=1)
+    params = urllib.parse.urlencode({
+        "symbol": symbol, "interval": "1d", "limit": "1000",
+        "startTime": int(start.timestamp() * 1000),
+        "endTime": int(end.timestamp() * 1000),
+    })
+
+    klines, last_error = None, None
+    for host in BINANCE_HOSTS:
+        try:
+            with urllib.request.urlopen(f"{host}/api/v3/klines?{params}", timeout=30) as r:
+                klines = json.loads(r.read().decode())
+            break
+        except Exception as e:
+            last_error = e
+    if klines is None:
+        raise RuntimeError(f"Binance unreachable for {symbol}") from last_error
+    if not klines:
+        raise ValueError(f"No Binance data for {symbol} on [{start_date}, {end_date}]")
+
+    dates = pd.DatetimeIndex([pd.Timestamp(int(k[0]), unit="ms", tz="UTC").tz_localize(None).normalize()
+                              for k in klines])
+    def series(i):
+        return pd.Series([float(k[i]) for k in klines], index=dates)
+
+    decimals = _price_decimals()
+    data: MarketHistoryObject = {
+        "Low": series(3).round(decimals),
+        "High": series(2).round(decimals),
+        "Close": series(4).round(decimals),
+        "Open": series(1).round(decimals),
+        "Volume": series(5),
+        "Ticker": str(ticker),
+        "start_date": str(start_date),
+        "end_date": str(end_date),
+    }
+    return data
 
 
 def download_yf_data(ticker: str, start_date: date | str, end_date: date | str) -> MarketHistoryObject:
