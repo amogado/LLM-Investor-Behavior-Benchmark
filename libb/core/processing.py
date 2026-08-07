@@ -172,17 +172,19 @@ class Processing:
             ticker = row["ticker"]
             shares = row["shares"]
             cost_basis = self.portfolio.at[i, "cost_basis"]
-            
-            value = self.portfolio.at[i, "market_value"]
 
-            value = cast(float, value)
             cost = cast(float, cost_basis)
 
             ticker_data = download_data_on_given_date(ticker, self.run_date)
             close_price = ticker_data["Close"]
 
+            # Le latent se calcule sur la valeur du jour : la lire avant de
+            # l'écrire la décalerait d'une journée, et l'opposerait au mauvais
+            # nombre de parts le lendemain d'un trade.
+            value = cast(float, round(close_price * shares, 2))
+
             self.portfolio.at[i, "market_price"] = close_price
-            self.portfolio.at[i, "market_value"] = round(close_price * shares, 2)
+            self.portfolio.at[i, "market_value"] = value
             self.portfolio.at[i, "unrealized_pnl"] = round(value - cost, 2)
     
 # ----------------------------------
