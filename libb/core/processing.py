@@ -20,14 +20,20 @@ from pathlib import Path
 
 class Processing:
     def __init__(self, *, run_date, portfolio, cash, STARTING_CASH, _trade_log_path, portfolio_history,
-                 _position_history_path, _portfolio_history_path, _portfolio_path, _model_path) -> None:
-        
+                 _position_history_path, _portfolio_history_path, _portfolio_path, _model_path,
+                 cost_model=None) -> None:
+
         self.run_date: date = run_date
 
         self.portfolio: pd.DataFrame = portfolio
         self.portfolio_history: pd.DataFrame = portfolio_history
         self.cash: float = cash
         self.STARTING_CASH = STARTING_CASH
+
+        # Frais de transaction, modélisés par la couche appelante (LIBB n'en a
+        # pas). Appelé après les fills, avant l'écriture de l'historique.
+        self.cost_model = cost_model
+        self.fees_charged: float = 0.0
 
         self._trade_log_path: Path = _trade_log_path
         self._position_history_path: Path = _position_history_path
@@ -235,6 +241,23 @@ class Processing:
                               You may have called 'reset_run()` without calling `ensure_file_system()` immediately after.""") from e
         return
     
+    def _apply_costs(self) -> None:
+        """Déduit du cash les frais de transaction du jour, avant que
+        `_append_portfolio_history` ne fige la ligne.
+
+        LIBB ne modélise que le slippage ; commissions et taxes viennent de la
+        couche appelante via `cost_model`. Facturer après l'écriture ferait
+        porter à la ligne du jour un cash — donc un equity — surévalué du
+        montant des frais, corrigé seulement le lendemain.
+        """
+        cost_model = getattr(self, "cost_model", None)
+        if cost_model is None:
+            return
+        self.fees_charged = round(float(cost_model() or 0.0), 2)
+        if self.fees_charged:
+            self.cash = round(self.cash - self.fees_charged, 2)
+        return
+
 # ----------------------------------
 # Wrapper
 # ----------------------------------
@@ -243,6 +266,7 @@ class Processing:
         unexecuted_trades = self._process_orders(pending_trades)
         self._check_stoplosses()
         self._update_portfolio_market_data()
+        self._apply_costs()
         self._append_portfolio_history()
         self._append_position_history()
 
@@ -260,4 +284,7 @@ class Processing:
     
     def get_cash(self) -> float:
         return self.cash
+
+    def get_fees_charged(self) -> float:
+        return self.fees_charged
             

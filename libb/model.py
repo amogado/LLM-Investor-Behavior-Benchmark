@@ -2,7 +2,7 @@ from pathlib import Path
 from datetime import date, datetime, UTC, time
 from zoneinfo import ZoneInfo
 from shutil import rmtree
-from typing import cast
+from typing import Callable, cast
 import json
 
 import pandas as pd
@@ -33,8 +33,8 @@ class LIBBmodel:
     Stateful trading model that manages portfolio data, metrics, research,
     and daily execution for a single run date.
     """
-    def __init__(self, model_path: Path | str, run_date: str | date | None = None, 
-                 config: dict | None = None):
+    def __init__(self, model_path: Path | str, run_date: str | date | None = None,
+                 config: dict | None = None, cost_model: Callable[[], float] | None = None):
         """
         Initialize the trading model and load persisted state.
 
@@ -43,6 +43,12 @@ class LIBBmodel:
             run_date: Run date for the model. If None, defaults to today.
             config: Optional configuration dictionary. If None, defaults are used.
                 See docs/workflow.md for available keys and defaults.
+            cost_model: Optional callable returning the total transaction costs
+                (commissions, taxes) incurred by the fills of this run, in
+                account currency. Called once per `process_portfolio()`, after
+                the fills and before the day's row is appended to
+                `portfolio_history`, so that cash and equity are booked net of
+                costs. LIBB itself models slippage only.
         """
         if run_date is None:
             run_date = pd.Timestamp.now().date()
@@ -55,6 +61,9 @@ class LIBBmodel:
         self._root: Path = Path(model_path)
         self._model_path: str = str(model_path)
         self.run_date: date = run_date
+
+        self.cost_model: Callable[[], float] | None = cost_model
+        self.fees_charged: float = 0.0
 
         self.layout: DiskLayout = DiskLayout.from_root(self._root)
 
@@ -216,13 +225,15 @@ class LIBBmodel:
                                         portfolio_history=self.portfolio_history, 
                                          _position_history_path=self.layout.position_history_path,
                                           _portfolio_history_path=self.layout.portfolio_history_path,
-                                        _portfolio_path=self.layout.portfolio_path, _model_path=self._model_path)
+                                        _portfolio_path=self.layout.portfolio_path, _model_path=self._model_path,
+                                        cost_model=self.cost_model)
 
         self.pending_trades = processing.processing(self.pending_trades)
 
         self.filled_orders, self.failed_orders, self.skipped_orders = processing.get_order_status_count()
         self.portfolio = processing.get_portfolio()
         self.cash = processing.get_cash()
+        self.fees_charged = processing.get_fees_charged()
                 
         self.writer._save_cash(self.cash)
         self.save_orders(self.pending_trades)
